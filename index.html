@@ -74,11 +74,13 @@ for(let [start,dir] of [[front,2],[front,3],[turn(front,2),3]]){
  }}
 let tiles,view,points,lives,active,pet,dir,lane,time,drag,fall,burst=[],moves,high=0
 try{high=+localStorage.pawcube||0}catch{}
-function matches(){
+function matches(corners){
  let hit=new Set()
  for(let row of belts)for(let i=0;i<20;i++){
  let a=row[i],b=row[(i+1)%20],c=row[(i+2)%20]
- if(tiles[a]&&tiles[a]===tiles[b]&&tiles[a]===tiles[c]){hit.add(a);hit.add(b);hit.add(c)}}
+ if(tiles[a]&&tiles[a]===tiles[b]&&tiles[a]===tiles[c]){hit.add(a);hit.add(b);hit.add(c)
+ if(corners&&Math.floor(a/25)!==Math.floor(c/25)){corners.add(a);corners.add(b);corners.add(c)}
+ }}
  return hit
 }
 const at=(x,y)=>id(view,x,y),rnd=n=>Math.floor(Math.random()*n)
@@ -98,21 +100,28 @@ function hud(){
 }
 function say(t){let el=$('#toast');el.textContent=t;el.animate([{opacity:1,transform:'scale(.8)'},{opacity:1,transform:'scale(1.08)',offset:.25},{opacity:0,transform:'translateY(-45px)'}],900)}
 function clearLines(){
- let hit=matches(),wrap=false
+ let corners=new Set(),hit=matches(corners)
  if(!hit.size)return
  for(let k of hit){
  let i=Array.from({length:25},(_,j)=>at(j%5,Math.floor(j/5))).indexOf(k)
- if(i<0)wrap=true
- else for(let z=0;z<14;z++)burst.push({x:150+i%5*100,y:150+Math.floor(i/5)*100,vx:rnd(300)-150,vy:-rnd(260),t:0,p:tiles[k]})
+ if(i>=0)for(let z=0;z<14;z++)burst.push({x:150+i%5*100,y:150+Math.floor(i/5)*100,vx:rnd(300)-150,vy:-rnd(260),t:0,p:tiles[k]})
  tiles[k]=0
  }
- let add=hit.size*(wrap?20:10);points+=add;high=Math.max(high,points)
+ let add=(hit.size+corners.size)*10;points+=add;high=Math.max(high,points)
  try{localStorage.pawcube=high}catch{}
- say((wrap?'Corner! ':'')+'+'+add);navigator.vibrate?.(30)
+ say((corners.size?'Corner! ':'')+'+'+add);navigator.vibrate?.(30)
+}
+// Start at the visible left/top edge and follow the same belt used for matches.
+function beltFor(x,y,h){
+ let first=h?at(0,y):at(x,0),next=h?at(1,y):at(x,1)
+ let belt=belts.find(row=>row.includes(first)&&row.includes(next))
+ let i=belt.indexOf(first),sign=belt[(i+1)%20]===next?1:-1
+ return belt.map((_,j)=>belt[(i+sign*j+20)%20])
 }
 function shift(x,y,h,n){
- let keys=Array.from({length:5},(_,i)=>h?at(i,y):at(x,i)),old=keys.map(k=>tiles[k])
- keys.forEach((k,i)=>tiles[k]=old[(i-n%5+5)%5]);clearLines();hud()
+ let keys=beltFor(x,y,h),old=keys.map(k=>tiles[k])
+ keys.forEach((k,i)=>tiles[k]=old[(i-n%20+20)%20])
+ clearLines();hud()
 }
 function rotate(d){
  if(fall||spin||modal.open)return
@@ -177,7 +186,7 @@ function paintFace(faceView,main,t){
  box(91,91,518,518,19,'#211c48')
  let end=depth()
  for(let i=0;i<5;i++){
- if(main)for(let d=0;d<4;d++){
+ if(main&&!drag?.axis)for(let d=0;d<4;d++){
  let k=tiles[id(turn(view,d),...[ [4,i],[i,4],[0,i],[i,0] ][d])]
  if(k){let a=150+i*100;box(...[[81,a-19,7,38],[a-19,77,38,7],[612,a-19,7,38],[a-19,609,38,7]][d],4,colors[k])}}
  for(let j=0;j<5;j++){
@@ -185,7 +194,7 @@ function paintFace(faceView,main,t){
  box(x-46,y-46,92,92,24,'#171436');box(x-46,y-42,92,88,24,'#363062')
  oval(x,y,4,4,'#534b82')
  }}
- if(main)for(let i=0;i<=end;i++){
+ if(main&&!drag?.axis)for(let i=0;i<=end;i++){
  let [a,b]=path(i),x=150+100*a,y=150+100*b
  box(x-45,y-44,90,88,24,colors[pet]+'27')
  oval(x,y,6,6,colors[pet])
@@ -193,12 +202,21 @@ function paintFace(faceView,main,t){
  }
  g.save();g.beginPath();g.rect(100,100,500,500);g.clip()
  for(let i=0;i<5;i++)for(let j=0;j<5;j++){
- let k=tiles[id(faceView,i,j)];if(!k)continue
- let x=150+i*100,y=150+j*100
- if(main&&drag?.axis&&(drag.axis==='x'?j===drag.y:i===drag.x)){
- if(drag.axis==='x')x+=drag.delta;else y+=drag.delta
- for(let z of [-500,0,500])animal(x+(drag.axis==='x'?z:0),y+(drag.axis==='y'?z:0),k)
- }else animal(x,y,k)
+ let key=id(faceView,i,j),k=tiles[key]
+ if(k&&!drag?.keys?.includes(key))animal(150+i*100,150+j*100,k)
+ }
+ // The displayed top and right faces use the same local axis as the front.
+ if(drag?.keys){
+ let {axis,keys,delta}=drag,h=axis==='x',laneIndex=h?drag.y:drag.x
+ let start=keys.indexOf(h?id(faceView,0,laneIndex):id(faceView,laneIndex,0))
+ if(start>=0){
+ let offset=Math.floor(delta/100),fraction=delta-offset*100
+ for(let j=-1;j<5;j++){
+ let k=tiles[keys[((start+j-offset)%20+20)%20]]
+ let along=150+100*j+fraction,fixed=150+100*laneIndex
+ if(k)animal(h?along:fixed,h?fixed:along,k)
+ }
+ }
  }
  g.restore()
  if(!main)return
@@ -260,6 +278,7 @@ board.onpointermove=e=>{
  if(drag?.p!==e.pointerId)return
  let [a,b]=pos(e),dx=a-drag.a,dy=b-drag.b
  if(!drag.axis&&Math.max(Math.abs(dx),Math.abs(dy))>20)drag.axis=Math.abs(dx)>Math.abs(dy)?'x':'y'
+ if(drag.axis&&!drag.keys)drag.keys=beltFor(drag.x,drag.y,drag.axis==='x')
  drag.delta=drag.axis==='x'?dx:dy
 }
 board.onpointerup=e=>{
@@ -274,7 +293,7 @@ document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=i===2?drop:()=>
 function menu(over=false,help=false){
  drag=null
  $('h2').textContent=over?'Game over · '+points:help?'How to play':'Paused'
- $('#info').innerHTML='<p><b>Tap a lane</b> to aim the incoming pet. It stops at the first obstacle or the far edge. Drop early or let the timer run out.</p><p><b>Swipe a row or column</b> to slide it. Pets loop within this face. Tap the top or right face, or use the arrows to turn the cube.</p><p><b>Match 3 or more</b> in a line. Colored edge marks show neighboring pets. Matches across an edge score double.</p><p>A blocked entry costs a heart when time runs out. Three misses end the game.</p>'
+ $('#info').innerHTML='<p><b>Tap a lane</b> to aim the incoming pet. It stops at the first obstacle or the far edge. Drop early or let the timer run out.</p><p><b>Swipe a row or column</b> to slide it. Each swipe moves a line around four faces. Swipe left to pull pets from the right, or down to pull them from above. Tap the top or right face, or use the arrows to turn the cube.</p><p><b>Match 3 or more</b> in a line. Colored edge marks show neighboring pets. Matches across an edge score double.</p><p>A blocked entry costs a heart when time runs out. Three misses end the game.</p>'
  $('#resume').textContent=over?'Play again':active?'Resume':'Got it'
  $('#reset').hidden=over||!active
  modal.showModal()
