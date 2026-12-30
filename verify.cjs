@@ -34,8 +34,32 @@ for(let s of [front,surfaces[2],surfaces[3]]){
  }
 }
 for(let i=0;i<100;i++){init();assert.equal(matches().size,0);drop();land();assert.ok(points>=30)}
-tiles.fill(0);tiles[at(4,3)]=2;shift(0,3,true,1);assert.equal(tiles[at(0,3)],2)
-shift(0,0,false,2);assert.equal(tiles[at(0,0)],2)
+for(let v of all)for(let h of [true,false])for(let laneIndex=0;laneIndex<5;laneIndex++){
+ view=v
+ let expected=[],face=v
+ for(let j=0;j<4;j++){
+ for(let i=0;i<5;i++)expected.push(h?id(face,i,laneIndex):id(face,laneIndex,i))
+ face=turn(face,h?2:3)
+ }
+ assert.deepEqual(beltFor(laneIndex,laneIndex,h),expected)
+ for(let n of [-5,-2,-1,1,2,5,20]){
+ tiles=Array.from({length:150},(_,i)=>i+1)
+ let after=tiles.slice()
+ expected.forEach((key,i)=>after[expected[(i+n+20)%20]]=tiles[key])
+ shift(laneIndex,laneIndex,h,n)
+ assert.deepEqual(tiles,after)
+ }
+}
+view=front
+for(let axis of ["x","y"])for(let delta of [-220,-50,55,140]){
+ tiles.fill(1);drag={axis,delta,x:2,y:2,keys:beltFor(2,2,axis==="x")};render(0);drag=null
+}
+tiles.fill(0)
+let right=turn(view,2)
+tiles[id(right,0,0)]=tiles[id(right,0,2)]=tiles[at(4,1)]=2
+points=0;shift(0,1,true,1);assert.equal(points,30);assert.ok(!tiles.some(Boolean))
+tiles[id(right,0,0)]=tiles[id(right,1,0)]=tiles[at(4,1)]=1
+points=0;shift(4,1,false,-1);assert.equal(points,60);assert.ok(!tiles.some(Boolean))
 for(let d=0;d<4;d++){dir=d;lane=1;assert.equal(depth(),4);tiles[at(...path(0))]=1;assert.equal(depth(),-1);tiles.fill(0)}
-console.log('Passed 480 seam checks, 100 openings, shifts and all directions')
+console.log('Passed 1,680 belt shifts, hidden and corner clears, 480 seam checks, 100 openings, shifts and all directions')
 `)
